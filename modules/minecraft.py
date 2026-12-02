@@ -1,36 +1,84 @@
 import asyncio
 import os
 import re
+import struct
 
 import discord
 from discord.ext import commands
-from mcrcon import MCRcon
 
 
 class RconClient:
-    """Small async adapter for the synchronous mcrcon client."""
+    """Async Minecraft RCON client."""
 
     def __init__(self) -> None:
         self.host = os.getenv("RCON_HOST", "127.0.0.1")
         self.port = int(os.getenv("RCON_PORT", "25575"))
         self.password = os.getenv("RCON_PASSWORD", "")
+        self._request_id = 0
+        self._lock = asyncio.Lock()
 
     async def command(self, command: str) -> str:
         if not self.password:
             raise RuntimeError("RCON_PASSWORD is not configured.")
 
-        def execute() -> str:
-            with MCRcon(self.host, self.password, port=self.port) as client:
-                return client.command(command)
+        async with self._lock:
+            reader = writer = None
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port), timeout=10
+                )
+                self._request_id += 1
+                request_id = self._request_id
+                await self._write_packet(writer, request_id, 3, self.password)
+                auth_id, _, _ = await self._read_packet(reader)
+                if auth_id == -1:
+                    raise RuntimeError("RCON authentication failed; check RCON_PASSWORD.")
+                if auth_id != request_id:
+                    raise RuntimeError("Unexpected RCON authentication response.")
 
-        return await asyncio.to_thread(execute)
+                await self._write_packet(writer, request_id, 2, command)
+                response_id, _, response = await self._read_packet(reader)
+                if response_id != request_id:
+                    raise RuntimeError("Unexpected RCON command response.")
+                return response
+            except asyncio.TimeoutError as error:
+                raise RuntimeError("RCON request timed out.") from error
+            finally:
+                if writer is not None:
+                    writer.close()
+                    await writer.wait_closed()
+
+    @staticmethod
+    async def _write_packet(
+        writer: asyncio.StreamWriter, request_id: int, packet_type: int, body: str
+    ) -> None:
+        payload = (
+            struct.pack("<ii", request_id, packet_type)
+            + body.encode("utf-8")
+            + b"\x00\x00"
+        )
+        writer.write(struct.pack("<i", len(payload)) + payload)
+        await asyncio.wait_for(writer.drain(), timeout=10)
+
+    @staticmethod
+    async def _read_packet(reader: asyncio.StreamReader) -> tuple[int, int, str]:
+        length = struct.unpack("<i", await asyncio.wait_for(reader.readexactly(4), timeout=10))[0]
+        if length < 10 or length > 4096:
+            raise RuntimeError(f"Invalid RCON packet length: {length}.")
+        packet = await asyncio.wait_for(reader.readexactly(length), timeout=10)
+        request_id, packet_type = struct.unpack("<ii", packet[:8])
+        if packet[-2:] != b"\x00\x00":
+            raise RuntimeError("Invalid RCON packet terminator.")
+        return request_id, packet_type, packet[8:-2].decode("utf-8", errors="replace")
 
 
-class BurnTickView(discord.ui.View):
+class FireTickView(discord.ui.View):
     def __init__(self, cog: "Minecraft") -> None:
         super().__init__(timeout=180)
         self.cog = cog
-        self.toggle_button = discord.ui.Button(label="Loading…", style=discord.ButtonStyle.primary, disabled=True)
+        self.toggle_button = discord.ui.Button(
+            label="Loading...", style=discord.ButtonStyle.primary, disabled=True
+        )
         self.toggle_button.callback = self.toggle
         self.add_item(self.toggle_button)
 
@@ -79,19 +127,19 @@ class Minecraft(commands.Cog):
     @staticmethod
     def make_embed(enabled: bool) -> discord.Embed:
         return discord.Embed(
-            title="Minecraft burntick",
+            title="Minecraft firetick",
             description=f"`doFireTick` (fire/lava ticks) is **{'ON' if enabled else 'OFF'}**.",
             color=discord.Color.green() if enabled else discord.Color.orange(),
         )
 
-    def make_view(self, enabled: bool) -> BurnTickView:
-        view = BurnTickView(self)
+    def make_view(self, enabled: bool) -> FireTickView:
+        view = FireTickView(self)
         view.toggle_button.label = f"Turn {'OFF' if enabled else 'ON'}"
         view.toggle_button.disabled = False
         return view
 
-    @commands.command(name="burntick")
-    async def burntick(self, ctx: commands.Context) -> None:
+    @commands.command(name="firetick")
+    async def firetick(self, ctx: commands.Context) -> None:
         """Show current doFireTick state and a button to toggle it."""
         try:
             enabled = await self.read_do_fire_tick()
