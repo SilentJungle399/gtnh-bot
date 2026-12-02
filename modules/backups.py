@@ -144,15 +144,16 @@ class Backups(commands.Cog):
         base_url = os.environ.get("DOKPLOY_BASE_URL", "").rstrip("/")
         api_key = os.environ.get("DOKPLOY_API_KEY")
         container_id = os.environ.get("MINECRAFT_CONTAINER_ID")
-        if not base_url or not api_key or not container_id:
+        server_id = os.environ.get("MINECRAFT_SERVER_ID")
+        if not base_url or not api_key or not container_id or not server_id:
             raise RestoreError(
-                "DOKPLOY_BASE_URL, DOKPLOY_API_KEY, and MINECRAFT_CONTAINER_ID must be configured."
+                "DOKPLOY_BASE_URL, DOKPLOY_API_KEY, MINECRAFT_SERVER_ID and MINECRAFT_CONTAINER_ID must be configured."
             )
         endpoint = f"{base_url}/api/docker.{action}Container"
         async with session.post(
             endpoint,
             headers={"x-api-key": api_key},
-            json={"containerId": container_id},
+            json={"containerId": container_id, "serverId": server_id},
         ) as response:
             body = await response.text()
             if response.status < 200 or response.status >= 300:
