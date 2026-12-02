@@ -13,7 +13,6 @@ class Bot(commands.Cog):
 		self.bot: commands.Bot = bot
 
 	@commands.hybrid_command(name = "help", description = "Shows this message.")
-	@commands.check_any()
 	async def help(self, ctx: commands.Context) -> None:
 		"""Shows this message."""
 		embed = discord.Embed(
