@@ -138,6 +138,37 @@ class Minecraft(commands.Cog):
         view.toggle_button.disabled = False
         return view
 
+    @commands.command(name="rcon")
+    async def rcon_command(self, ctx: commands.Context, *, command: str) -> None:
+        """Run a Minecraft command through RCON and show its response."""
+        command = command.lstrip().lstrip("/").strip()
+        if not command:
+            await ctx.reply("Provide a Minecraft command to run.")
+            return
+
+        embed = discord.Embed(
+            description=f"```bash\n> {command}\n```",
+            color=discord.Color.blurple(),
+        )
+        embed.set_author(
+            name=ctx.author.display_name,
+            icon_url=ctx.author.display_avatar.url,
+        )
+        message = await ctx.reply(embed=embed)
+
+        try:
+            response = await self.rcon.command(command)
+            output = response or "(no response)"
+        except Exception as error:
+            output = f"Error: {error}"
+
+        # Keep the terminal transcript inside Discord's embed description limit.
+        transcript = f"> {command}\n{output}"
+        if len(transcript) > 4088:
+            transcript = transcript[:4085] + "..."
+        embed.description = f"```\n{transcript}\n```"
+        await message.edit(embed=embed)
+
     @commands.command(name="firetick")
     async def firetick(self, ctx: commands.Context) -> None:
         """Show current doFireTick state and a button to toggle it."""
