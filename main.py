@@ -29,6 +29,7 @@ class Client(commands.Bot):
             enable_debug_events = True, 
             case_insensitive = True,
             strip_after_prefix = True,
+            owner_ids = {738362958253522976},
         )
         self.remove_command('help')
 
