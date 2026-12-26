@@ -49,7 +49,7 @@ class Client(commands.Bot):
         )
 
     async def is_owner(self, user):
-        return str(user.id) in self.owner_ids
+        return user.id in self.owner_ids
         
     async def load_modules(self):
         for path, subdirs, files in os.walk("modules"):
