@@ -1,10 +1,17 @@
 import asyncio
+import logging
 import os
 import re
 import struct
 
 import discord
 from discord.ext import commands
+
+
+# Add shortcuts here: exact chat text -> Minecraft command sent through RCON.
+MESSAGE_SHORTCUTS = {
+    "day": "time set 400",
+}
 
 
 class RconClient:
@@ -14,6 +21,7 @@ class RconClient:
         self.host = os.getenv("RCON_HOST", "127.0.0.1")
         self.port = int(os.getenv("RCON_PORT", "25575"))
         self.password = os.getenv("RCON_PASSWORD", "")
+        self.mc_channel_id = 1038884541768671333
         self._request_id = 0
         self._lock = asyncio.Lock()
 
@@ -116,6 +124,33 @@ class Minecraft(commands.Cog):
         self.bot = bot
         self.rcon = RconClient()
         self.toggle_lock = asyncio.Lock()
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        if message.channel.id != self.rcon.mc_channel_id:
+            return
+        if self.bot.user is None or message.author.id != self.bot.user.id:
+            return
+
+        match = re.fullmatch(r"\*\*<([^>\r\n]+)>\*\* (.*)", message.content)
+        if match is None:
+            return
+
+        username, shortcut = match.groups()
+        command = MESSAGE_SHORTCUTS.get(shortcut)
+        if command is None:
+            return
+
+        try:
+            await self.rcon.command(command)
+        except Exception:
+            logging.exception("Failed to run Minecraft message shortcut %r.", shortcut)
+            return
+
+        try:
+            await message.channel.send(f"**{username}** ran `{command}`")
+        except discord.HTTPException:
+            logging.exception("RCON shortcut ran, but its confirmation could not be sent.")
 
     async def read_do_fire_tick(self) -> bool:
         response = await self.rcon.command("gamerule doFireTick")
